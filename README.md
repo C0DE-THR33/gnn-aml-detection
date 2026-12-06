@@ -1,47 +1,53 @@
-# Explainable AML Detection using Heterophily-Aware GNNs
+# Explainable AML Detection with Heterophily-Aware GNNs
 
-CSF 3127 (AI in Finance) course project. See `SRS_GNN_AML_Detection.md` for the
-full spec and `CONVENTIONS.md` for coding, naming and git conventions.
+Flags money-laundering transactions in a 5-million-edge bank transfer graph with
+a graph neural network built for heterophily (illicit transfers sit among mostly
+licit neighbours, which breaks the "neighbours look alike" assumption of standard
+GNNs), then explains each flag with GNNExplainer and scores whether the
+explanation recovers the known laundering pattern.
 
-## Status
+- **0.257 test AUPRC, 145x a random ranker** (base rate 0.177%), against 0.195
+  for a GraphSAGE control on the same graph, splits and config. Mean of 6 runs.
+- **Wins 7 of 8 laundering typologies**, by up to 3.3x (fan-out).
+- **Explanations match the laundering pattern best for fan-out and bipartite**
+  (fidelity ~0.35) and almost never for cycles (~0.01); explanation quality is
+  unrelated to detection quality.
+- **Reported with its weaknesses:** the lead over the control is marginal
+  (Mann-Whitney p = 0.093), the heterophily model is less stable across seeds,
+  and message passing sees test edges, so the lifts are optimistic. See
+  [Results](#results) and [Known limitations](#known-limitations).
 
-The full pipeline (data loading → graph construction → training → per-typology
-evaluation → GNNExplainer → per-typology fidelity) runs end to end on the real
-**HI-Small** data: 5,078,345 transactions, 515,080 accounts, 5,177 illicit
-transactions (0.102%). Training and explanation ran on a Colab T4.
+**Stack:** PyTorch Geometric (custom `MessagePassing` layer), GNNExplainer,
+scikit-learn, pandas; trained on a Colab T4; 52 pytest tests.
 
-- **Last completed sweep** (2026-10-23 to 25): node features now include each
-  account's mean/max incoming and outgoing edge features (x: 2 -> 38 columns),
-  1000 epochs at peak lr 0.003 with 30-epoch warmup + cosine decay, and the
-  decision threshold chosen on val instead of 0.5. Six runs per architecture.
-  Results below.
-- **Earlier sweeps** (2026-10-05: 300 epochs, payment format added; 2026-09-05:
-  100 epochs, log-amount only). Kept for comparison.
+![Explanation fidelity by laundering typology](outputs/reports/figures/20261024_heterosage_hismall_baseline_seed42_fidelity_by_typology.png)
 
-## Results so far
+*How often GNNExplainer's explanation of a correctly flagged transaction matches
+its laundering typology (heterophily model, one explainer seed; pooled figures
+over three seeds are in the table below).*
 
-Test split: 1,015,669 edges, 1,797 illicit (0.177%), so the AUPRC of a random
-ranker is **0.00177**. Same graph, same splits, configs identical except
-`model.type` (enforced by `tests/test_configs.py`).
+Built as the course project for CSF 3127 (AI in Finance).
+[`SRS_GNN_AML_Detection.md`](SRS_GNN_AML_Detection.md) has the full spec and
+[`CONVENTIONS.md`](CONVENTIONS.md) the coding, naming and git conventions.
 
-| model | sweep | runs | test AUPRC (mean, range) | lift over chance | precision | recall | F1 |
-|---|---|---|---|---|---|---|---|
-| `heterophily_gnn` | 2026-10-23 | 6 | **0.257** (0.167–0.313) | 145x | 0.313 | 0.352 | **0.324** |
-| `baseline_sage` | 2026-10-23 | 6 | **0.195** (0.170–0.225) | 110x | 0.219 | 0.407 | **0.282** |
-| `heterophily_gnn` | 2026-10-05 | 3 | 0.0917 (0.0868–0.0976) | 51.8x | 0.012 | 0.956 | 0.0227 |
-| `baseline_sage` | 2026-10-05 | 3 | 0.0800 (0.0752–0.0871) | 45.2x | 0.010 | 0.979 | 0.0199 |
-| `heterophily_gnn` | 2026-09-05 | 3 | 0.0371 (0.0357–0.0383) | 21.0x | | 0.832 | 0.0152 |
-| `baseline_sage` | 2026-09-05 | 3 | 0.0263 (0.0240–0.0278) | 14.8x | | 0.794 | 0.0136 |
+## Results
 
-2026-10-23 precision/recall/F1 are at the threshold that maximises F1 on val
-(0.989–0.998); earlier rows are at 0.5. At 0.5 the 2026-10-23 runs score F1
-0.047 (heterophily) and 0.034 (baseline).
+**Data:** IBM's synthetic AML dataset, HI-Small: 5,078,345 transactions between
+515,080 accounts, 5,177 of them illicit (0.102%), each labelled with one of 8
+laundering typologies. Transactions are edges; the task is edge classification.
 
-- **The underfitting is fixed.** AUPRC rose 2.4–2.8x over the 2026-10-05 sweep.
-  The model only ever saw degree in message passing before; the edge-feature
-  aggregates and 3.3x more optimizer steps changed together, so the gain can't
-  be split between them. Train AUPRC now exceeds val (it never did before), and
-  val AUPRC is flat over the last ~150 epochs as the lr decays to 0.
+**Test split:** 1,015,669 edges, 1,797 illicit (0.177%), so the AUPRC of a
+random ranker is **0.00177**. Both models use the same graph, the same splits and
+configs identical except `model.type` (enforced by `tests/test_configs.py`).
+
+| model | runs | test AUPRC (mean, range) | lift over chance | precision | recall | F1 |
+|---|---|---|---|---|---|---|
+| `heterophily_gnn` | 6 | **0.257** (0.167–0.313) | 145x | 0.313 | 0.352 | **0.324** |
+| `baseline_sage` (control) | 6 | **0.195** (0.170–0.225) | 110x | 0.219 | 0.407 | **0.282** |
+
+Precision, recall and F1 are at the threshold that maximises F1 on val
+(0.989–0.998). At 0.5 they score F1 0.047 (heterophily) and 0.034 (baseline).
+
 - **The heterophily model leads, but only just separably.** +0.062 AUPRC (+32%
   relative), Welch p = 0.034; a Mann-Whitney U test gives p = 0.093, and the
   ranges overlap (worst heterophily run 0.167, best baseline 0.225). F1 +0.043,
@@ -55,7 +61,7 @@ ranker is **0.00177**. Same graph, same splits, configs identical except
   3.30x, gather_scatter 2.35x, scatter_gather 2.15x, random 1.60x, cycle 1.49x,
   stack 1.24x, bipartite 1.13x; fan_in 0.95x. The large wins are the high-count
   fan/gather/scatter typologies.
-- **Fidelity has three tiers.** One checkpoint (heterophily, 2026-10-23 seed 42,
+- **Fidelity has three tiers.** One checkpoint (heterophily, seed 42,
   at its tuned threshold) under three explainer seeds:
 
   | typology | mean fidelity | 95% CI | n | seed spread |
@@ -77,6 +83,25 @@ ranker is **0.00177**. Same graph, same splits, configs identical except
   fidelity) = 0.04 (n = 7), after −0.893 and +0.214 in the two earlier sweeps.
 - **Do not quote accuracy.** A model that always predicts "licit" scores 99.82%.
   Lead with AUPRC against the base rate.
+
+### How it got here
+
+Three training sweeps, each fixing what the previous one exposed. Test AUPRC,
+mean over runs:
+
+| sweep | what changed | heterophily | baseline |
+|---|---|---|---|
+| 2026-09-05 | first full run: 100 epochs, log-amount as the only edge feature | 0.0371 | 0.0263 |
+| 2026-10-05 | payment-format one-hot added to edge features, 300 epochs | 0.0917 | 0.0800 |
+| 2026-10-23 | each account's mean/max in/out edge features as node features (2 → 38 columns), 1000 epochs with warmup + cosine decay, threshold tuned on val | **0.257** | **0.195** |
+
+The first two sweeps underfit: train AUPRC never exceeded val, and at a 0.5
+threshold the models flagged nearly everything (recall 0.79–0.98; precision
+~0.01 where logged). Message passing only ever saw node degree, so the edge features could
+not reach the account representations. In the third sweep train AUPRC exceeds
+val, and val AUPRC is flat over the last ~150 epochs as the lr decays to 0. The
+edge aggregates and the 3.3x longer schedule changed together, so the 2.4–2.8x
+gain can't yet be split between them (next step 2 below).
 
 All sweeps are versioned: metrics CSVs (`outputs/metrics/{date}_*`), fidelity
 CSVs (`outputs/explanations/fidelity_{date}_*.csv`) and report figures
