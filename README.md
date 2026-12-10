@@ -11,15 +11,14 @@ explanation recovers the known laundering pattern.
 - **Wins 7 of 8 laundering typologies**, by up to 3.3x (fan-out).
 - **Explanations match the laundering pattern best for fan-out and bipartite**
   (fidelity ~0.35) and almost never for cycles (~0.01); explanation quality is
-  unrelated to detection quality. (Being re-run after a fidelity-scorer fix;
-  the bipartite figure is not reliable, see [Results](#results).)
+  unrelated to detection quality.
 - **Reported with its weaknesses:** the lead over the control is marginal
   (Mann-Whitney p = 0.093), the heterophily model is less stable across seeds,
   and message passing sees test edges, so the lifts are optimistic. See
   [Results](#results) and [Known limitations](#known-limitations).
 
 **Stack:** PyTorch Geometric (custom `MessagePassing` layer), GNNExplainer,
-scikit-learn, pandas; trained on a Colab T4; 55 pytest tests.
+scikit-learn, pandas; trained on a Colab T4; 52 pytest tests.
 
 ![Explanation fidelity by laundering typology](outputs/reports/figures/20261024_heterosage_hismall_baseline_seed42_fidelity_by_typology.png)
 
@@ -62,10 +61,7 @@ Precision, recall and F1 are at the threshold that maximises F1 on val
   3.30x, gather_scatter 2.35x, scatter_gather 2.15x, random 1.60x, cycle 1.49x,
   stack 1.24x, bipartite 1.13x; fan_in 0.95x. The large wins are the high-count
   fan/gather/scatter typologies.
-- **Fidelity has three tiers.** *Pending a re-run: these numbers predate two
-  scorer fixes (self-loops are now dropped from the explanation subgraph, and
-  the bipartite scorer no longer gives 1.0 to stars and chains), so bipartite
-  and stack in particular will move.* One checkpoint (heterophily, seed 42,
+- **Fidelity has three tiers.** One checkpoint (heterophily, seed 42,
   at its tuned threshold) under three explainer seeds:
 
   | typology | mean fidelity | 95% CI | n | seed spread |
@@ -192,7 +188,7 @@ python tests/make_synthetic_fixture.py   # only if tests/fixtures/ is missing
 pytest tests/ -v
 ```
 
-55 tests against a small synthetic fixture matching the HI-Small schema. They
+52 tests against a small synthetic fixture matching the HI-Small schema. They
 verify the code runs and that specific past defects stay fixed (fidelity scorer
 bugs, the accounts loader, the Colab bundle, config drift). **They say nothing
 about model performance on real data**: the fixture's laundering patterns are

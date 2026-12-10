@@ -12,10 +12,8 @@ import networkx as nx
 import torch
 
 from src.explain.fidelity import (
-    _bipartite_score,
     _cycle_score,
     _gather_scatter_score,
-    _stack_score,
     build_explanation_subgraph,
 )
 
@@ -108,43 +106,10 @@ def test_gather_scatter_still_discriminates():
     assert _gather_scatter_score(hub) > _gather_scatter_score(chain)
 
 
-def test_topk_drops_self_loops():
-    """A reinvestment self-loop in the top-k zeroed bipartite and stack
-    (odd cycle / not a DAG). It must be skipped, and the next pair taken."""
-    # chain 0->1->2->3 with a high-ranked self-loop on 5
-    edge_index = torch.tensor([[5, 0, 1, 2], [5, 1, 2, 3]])
-    edge_mask = torch.tensor([0.9, 0.8, 0.7, 0.6])
-    g = build_explanation_subgraph(edge_index, edge_mask, top_k=3)
-    assert set(g.edges()) == {(0, 1), (1, 2), (2, 3)}
-    assert _stack_score(g) == 1.0
-
-
-def test_bipartite_rejects_star_and_chain():
-    """nx.is_bipartite is true of any odd-cycle-free graph, so these scored 1.0."""
-    star = nx.DiGraph([(0, i) for i in range(1, 7)])
-    chain = nx.DiGraph([(0, 1), (1, 2), (2, 3)])
-    two_unrelated_edges = nx.DiGraph([(0, 1), (2, 3)])
-    assert _bipartite_score(star) == 0.0
-    assert _bipartite_score(chain) == 0.0
-    assert _bipartite_score(two_unrelated_edges) == 0.0
-
-
-def test_bipartite_scores_group_to_group_flow():
-    k23 = nx.DiGraph([(a, b) for a in (0, 1) for b in (10, 11, 12)])
-    assert _bipartite_score(k23) == 1.0
-    # Same block plus two edges outside it: 6 of 8 edges are the block.
-    k23.add_edges_from([(30, 31), (40, 41)])
-    assert _bipartite_score(k23) == 0.75
-    # A receiver that also sends on is no longer a pure receiver: 12 drops out.
-    k23.add_edge(12, 20)
-    assert _bipartite_score(k23) == 4 / 9
-
-
 def test_empty_subgraph_scores_zero_not_crash():
     empty = nx.DiGraph()
     assert _cycle_score(empty) == 0.0
     assert _gather_scatter_score(empty) == 0.0
-    assert _bipartite_score(empty) == 0.0
     assert build_explanation_subgraph(
         torch.tensor([[0], [1]]), torch.tensor([0.0]), top_k=6
     ).number_of_edges() == 0

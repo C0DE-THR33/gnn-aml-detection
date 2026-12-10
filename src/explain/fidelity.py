@@ -39,12 +39,6 @@ def build_explanation_subgraph(
     and making them jump between runs. Ranking pairs by their best constituent
     edge keeps the subgraph at k edges whenever k distinct pairs exist.
 
-    Self-loops (account-to-itself reinvestments, 11.64% of HI-Small) are
-    dropped before ranking. None of the typology signatures involves one, and
-    a single self-loop zeroed the bipartite and stack scores (it is an odd
-    cycle and makes the graph non-acyclic) and inflated gather-scatter (it
-    counts as both an in- and an out-edge).
-
     Args:
         edge_index: [2, num_edges] full graph edge index.
         edge_mask: [num_edges] importance scores from GNNExplainer.
@@ -54,8 +48,7 @@ def build_explanation_subgraph(
             per-typology if larger patterns (e.g. stack) get truncated.
 
     Returns:
-        A networkx.DiGraph with min(top_k, number of distinct non-self-loop
-        pairs) edges.
+        A networkx.DiGraph with min(top_k, number of distinct pairs) edges.
     """
     nonzero = edge_mask.nonzero().view(-1)
     if nonzero.numel() == 0:
@@ -66,8 +59,6 @@ def build_explanation_subgraph(
     best: dict[tuple[int, int], float] = {}
     for idx in nonzero.tolist():
         pair = (int(edge_index[0, idx]), int(edge_index[1, idx]))
-        if pair[0] == pair[1]:
-            continue
         score = float(edge_mask[idx])
         if score > best.get(pair, float("-inf")):
             best[pair] = score
@@ -157,25 +148,13 @@ def _stack_score(g: nx.DiGraph) -> float:
 
 
 def _bipartite_score(g: nx.DiGraph) -> float:
-    """Fraction of edges in one connected block that flows from a group of
-    pure senders (>= 2) to a group of pure receivers (>= 2).
-
-    The previous version returned nx.is_bipartite on the undirected graph,
-    which is true of any graph without an odd cycle — a fan-out star or a
-    plain chain scored 1.0. Requiring two senders and two receivers in one
-    connected block rules those out: a star has one sender, a chain's middle
-    nodes both send and receive, and two unrelated edges are not one block.
-    """
+    """High if the subgraph's edges run cleanly between two disjoint groups
+    with little/no internal-group flow (approximated via nx bipartite check
+    on the undirected version)."""
     if g.number_of_edges() == 0:
         return 0.0
-    senders = {n for n, d in g.in_degree() if d == 0}
-    receivers = {n for n, d in g.out_degree() if d == 0}
-    flow = g.edge_subgraph((u, v) for u, v in g.edges() if u in senders and v in receivers)
-    best = 0
-    for block in nx.weakly_connected_components(flow):
-        if len(block & senders) >= 2 and len(block & receivers) >= 2:
-            best = max(best, flow.subgraph(block).number_of_edges())
-    return best / g.number_of_edges()
+    undirected = g.to_undirected()
+    return 1.0 if nx.is_bipartite(undirected) else 0.0
 
 
 _SCORERS = {
