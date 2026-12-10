@@ -14,14 +14,13 @@ Patterns.txt structure (confirmed format):
     ...
     END LAUNDERING ATTEMPT - <TYPOLOGY>
 
-accounts.csv: schema is NOT independently confirmed for this specific Kaggle
-release (some derived/companion versions of this dataset include one, some
-don't). load_accounts() is written defensively: it inspects whatever columns
-are present, tries to identify an account-ID and bank-ID column by common
-naming patterns, and raises a clear error naming the actual columns found if
-it can't. Check the printed column names against reality the first time you
-run this on the real file, and adjust ACCOUNT_ID_CANDIDATES /
-BANK_ID_CANDIDATES below if needed rather than guessing blind.
+accounts.csv columns (confirmed against the real HI-Small file):
+    Bank Name, Bank ID, Account Number, Entity ID, Entity Name
+
+load_accounts() still finds the account-ID and bank-ID columns by name
+(ACCOUNT_ID_CANDIDATES / BANK_ID_CANDIDATES below) rather than by position,
+and raises an error naming the columns it found if it can't, in case another
+release of the dataset differs.
 """
 
 import re
