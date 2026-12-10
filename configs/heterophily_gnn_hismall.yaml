@@ -42,6 +42,9 @@ train:
 
 loss:
   type: weighted_ce  # or focal
+  # Focal-loss settings, read only when type is focal.
+  gamma: 2.0
+  alpha: 0.75   # weight on the illicit class
   # pos_weight is computed automatically from the train split (see
   # src/training/losses.py:compute_pos_weight) unless overridden here:
   # pos_weight: null

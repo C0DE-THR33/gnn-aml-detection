@@ -108,17 +108,20 @@ def main():
 
     seed = args.seed if args.seed is not None else config["seed"]
     print(f"Seed: {seed}  |  model: {config['model']['type']}")
+    # Seed in the run_id so a multi-seed sweep does not overwrite itself
+    # (CONVENTIONS.md §2 run-ID format, §4 one config = one experiment). Dated
+    # here, before training: dating it afterwards split the 2026-10-24 sweep
+    # across 20261024_* and 20261025_* when runs finished past midnight.
+    run_id = f"{datetime.now():%Y%m%d}_{config['run_id_prefix']}_seed{seed}"
     train_config = TrainConfig(
         epochs=config["train"]["epochs"], lr=config["train"]["lr"],
         weight_decay=config["train"]["weight_decay"], loss_type=config["loss"]["type"],
         seed=seed, log_every=config["train"]["log_every"],
         warmup_epochs=config["train"].get("warmup_epochs", 0),
+        focal_gamma=config["loss"].get("gamma", 2.0),
+        focal_alpha=config["loss"].get("alpha", 0.75),
     )
     result = train_model(model, data, splits, train_config)
-
-    # Seed in the run_id so a multi-seed sweep does not overwrite itself
-    # (CONVENTIONS.md §2 run-ID format, §4 one config = one experiment).
-    run_id = f"{datetime.now():%Y%m%d}_{config['run_id_prefix']}_seed{seed}"
 
     overall, per_typ = score(model, data, splits)
     # Header text and the dict on the next line are parsed by the notebook.
