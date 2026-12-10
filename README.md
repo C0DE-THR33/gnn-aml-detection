@@ -159,7 +159,10 @@ python scripts/explain.py --config configs/heterophily_gnn_hismall.yaml \
 | `baseline_sage_hismall.yaml` | homophily control (SRS FR-5), full graph |
 
 Outputs land in `outputs/{checkpoints,metrics,explanations,reports}/`, named
-`{date}_{run_id_prefix}_seed{N}`. Each `*_overall.csv` holds one run's test
+`{date}_{run_id_prefix}_seed{N}`; explanation outputs are named
+`{date}_{checkpoint run id}_explainer_seed{N}`, and each fidelity row carries
+`fidelity_random`, the same scorer on random top-k edges from the same subgraph.
+Each `*_overall.csv` holds one run's test
 metrics (with model, seed and config path) so a sweep pools with a glob.
 Training keeps the weights from the log point with the best val AUPRC, so the
 checkpoint and test metrics come from that epoch (`best_epoch` in

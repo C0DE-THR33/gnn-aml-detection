@@ -7,7 +7,6 @@ Usage:
 """
 
 import argparse
-import pickle
 from datetime import datetime
 from pathlib import Path
 
@@ -15,12 +14,15 @@ import pandas as pd
 import torch
 import yaml
 
-from src.data.graph_builder import add_edge_aggregate_features, check_graph_layout
-from src.device import describe_device, resolve_device
 from src.explain.fidelity import score_typology_fidelity
-from src.explain.run_explainer import build_explainer, explain_edge, select_explanation_sample
+from src.explain.run_explainer import (
+    build_explainer,
+    explain_edge,
+    random_edge_mask,
+    select_explanation_sample,
+)
 from src.explain.visualize import draw_explanation_subgraph, plot_fidelity_by_typology
-from scripts.train import build_model
+from scripts.train import build_model, load_graph
 
 
 def main():
@@ -40,16 +42,7 @@ def main():
     with open(args.config) as f:
         config = yaml.safe_load(f)
 
-    stem = config["dataset"]["name"]
-    data = torch.load(f"data/processed/{stem}_graph.pt", weights_only=False)
-    with open(f"data/processed/{stem}_splits.pkl", "rb") as f:
-        splits = pickle.load(f)
-
-    check_graph_layout(data)
-    add_edge_aggregate_features(data)
-    device = resolve_device(config)
-    print(f"Device: {describe_device(device)}")
-    data = data.to(device)
+    data, splits, device = load_graph(config)
 
     model = build_model(
         config["model"]["type"], in_dim=data.x.shape[1], edge_attr_dim=data.edge_attr.shape[1],
@@ -68,8 +61,11 @@ def main():
         pred = (probs >= ckpt.get("threshold", 0.5)).astype(int)
 
     test_idx = splits["test"]
+    # Config seed, NOT the --seed override: every explainer seed explains the
+    # same edges, so seeds differ only in the explainer's own randomness.
     sample = select_explanation_sample(
-        data, pred[test_idx], test_idx, per_typology_cap=config["explain"]["per_typology_cap"]
+        data, pred[test_idx], test_idx,
+        per_typology_cap=config["explain"]["per_typology_cap"], seed=config["seed"],
     )
     print(f"Explaining {len(sample)} true-positive illicit transactions ...")
 
@@ -85,8 +81,12 @@ def main():
     torch.manual_seed(seed)
     print(f"Explainer seed: {seed}")
     # Dated like train.py's run IDs (CONVENTIONS.md §2), so a later sweep's
-    # fidelity CSV and report figure don't overwrite an earlier one's.
-    run_id = f"{datetime.now():%Y%m%d}_{config['run_id_prefix']}_seed{seed}"
+    # fidelity CSV and report figure don't overwrite an earlier one's. The
+    # checkpoint's own run id is in the name too: with only the prefix, two
+    # checkpoints explained on the same day under the same explainer seed
+    # wrote to the same file. The name still ends in _seed{N}, which the
+    # notebook parses as the explainer seed.
+    run_id = f"{datetime.now():%Y%m%d}_{Path(args.checkpoint).stem}_explainer_seed{seed}"
     save_figures = config["explain"].get("save_subgraph_figures", True)
     fig_dir = Path("outputs/explanations/figures")
 
@@ -109,6 +109,11 @@ def main():
         top_k = config["explain"]["top_k_edges"]
         fidelity = score_typology_fidelity(
             edge_index_cpu, exp.edge_mask, exp.typology, top_k=top_k
+        )
+        # SRS §6.3 risk: is the explanation any better than chance? Same
+        # scorer, same top_k, same computation subgraph, random importances.
+        fidelity_random = score_typology_fidelity(
+            edge_index_cpu, random_edge_mask(exp), exp.typology, top_k=top_k
         )
 
         # CONVENTIONS.md §5: every fidelity row links to its subgraph image.
@@ -133,6 +138,8 @@ def main():
                 "edge_idx": edge_idx,
                 "typology": exp.typology,
                 "fidelity": fidelity,
+                "fidelity_random": fidelity_random,
+                "checkpoint": args.checkpoint,
                 "subgraph_edges": exp.subgraph_edges,
                 "subgraph_image": image_path,
             }
@@ -146,8 +153,12 @@ def main():
         raise SystemExit("No instances could be explained; nothing to score.")
 
     df = pd.DataFrame(rows)
-    print("\n--- Fidelity by typology (mean, count) ---")
-    print(df.groupby("typology")["fidelity"].agg(["mean", "count"]))
+    print("\n--- Fidelity by typology: explainer vs random top-k from the same subgraph ---")
+    by_typ = df.groupby("typology").agg(
+        fidelity=("fidelity", "mean"), random=("fidelity_random", "mean"), n=("fidelity", "count")
+    )
+    by_typ["gap"] = by_typ["fidelity"] - by_typ["random"]
+    print(by_typ)
     print(
         f"\nComputation subgraphs: median {int(df['subgraph_edges'].median()):,} edges, "
         f"max {int(df['subgraph_edges'].max()):,} (full graph is {data.edge_index.shape[1]:,})."

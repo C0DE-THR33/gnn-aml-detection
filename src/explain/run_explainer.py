@@ -24,6 +24,7 @@ class EdgeExplanation:
     edge_mask: torch.Tensor  # [num_edges], importance per edge (global indexing)
     node_mask: torch.Tensor  # [num_nodes, num_node_features] (global indexing)
     subgraph_edges: int  # how many edges the explainer actually optimized over
+    edge_subset: torch.Tensor  # global ids of those edges (CPU), for a random baseline
 
 
 @dataclass
@@ -200,7 +201,27 @@ def explain_edge(
         edge_mask=edge_mask,
         node_mask=node_mask,
         subgraph_edges=n_sub,
+        edge_subset=sub.edge_subset.cpu(),
     )
+
+
+def random_edge_mask(exp: EdgeExplanation) -> torch.Tensor:
+    """Random importances over the same computation subgraph as `exp`.
+
+    Scoring this with the same scorer and top_k as the real mask gives the
+    fidelity a random explanation would get for this edge: the baseline the
+    SRS §6.3 risk row asks for. Uses the global torch RNG, which explain.py
+    seeds per instance.
+
+    Args:
+        exp: An explanation from explain_edge().
+
+    Returns:
+        [num_edges] mask: uniform random on exp.edge_subset, zero elsewhere.
+    """
+    mask = torch.zeros_like(exp.edge_mask)
+    mask[exp.edge_subset] = torch.rand(exp.edge_subset.numel())
+    return mask
 
 
 def select_explanation_sample(
@@ -208,6 +229,7 @@ def select_explanation_sample(
     y_pred: torch.Tensor,
     candidate_idx,
     per_typology_cap: int = 15,
+    seed: int = 42,
 ) -> list[int]:
     """Pick true-positive illicit edges to explain, capped per typology.
 
@@ -216,12 +238,20 @@ def select_explanation_sample(
     explanation batch balanced instead of dominated by whichever typology
     happens to have the most transactions (e.g. gather-scatter).
 
+    The pick within each typology is random. It used to take the first N in
+    candidate order, which for the test split is time order: the earliest
+    test transactions, drawn from a handful of laundering attempts, so the
+    fidelity CIs were narrower than the sample justified.
+
     Args:
         data: Full PyG Data (needs data.y and data.edge_typology).
         y_pred: Predicted labels aligned with data.edge_index, e.g. from
             thresholding the trained model's output on `candidate_idx`.
         candidate_idx: Edge indices to consider (typically the test split).
         per_typology_cap: Max number of edges to sample per typology.
+        seed: Seed for the random pick. Keep it fixed across explainer seeds
+            so repeat runs explain the same edges and differ only in the
+            explainer's own randomness.
 
     Returns:
         List of edge indices to run explain_edge() on.
@@ -232,7 +262,7 @@ def select_explanation_sample(
     y_true = data.y[candidate_idx].cpu().numpy()
     y_pred = np.asarray(y_pred)
     true_positive_mask = (y_true == 1) & (y_pred == 1)
-    tp_idx = candidate_idx[true_positive_mask]
+    tp_idx = np.random.default_rng(seed).permutation(candidate_idx[true_positive_mask])
 
     edge_typology = [data.edge_typology[i] for i in tp_idx]
     selected = []

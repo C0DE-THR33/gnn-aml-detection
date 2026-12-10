@@ -126,7 +126,8 @@ def plot_fidelity_by_typology(
 
     Args:
         df: DataFrame with 'typology' and 'fidelity' columns, as written to
-            outputs/explanations/fidelity_{run_id}.csv.
+            outputs/explanations/fidelity_{run_id}.csv. If it also has
+            'fidelity_random', each bar gets a tick at the random baseline.
         out_path: Where to write the image.
         title: Figure title.
 
@@ -139,7 +140,14 @@ def plot_fidelity_by_typology(
     agg = df.groupby("typology")["fidelity"].agg(["mean", "count"]).sort_values("mean")
 
     fig, ax = plt.subplots(figsize=(7, 4))
-    bars = ax.barh(agg.index, agg["mean"], color="#33506e")
+    bars = ax.barh(agg.index, agg["mean"], color="#33506e", label="GNNExplainer")
+    if "fidelity_random" in df:
+        # Same scorer on random top-k edges from the same subgraph: a bar that
+        # does not clear its tick is no better than chance.
+        rand = df.groupby("typology")["fidelity_random"].mean().reindex(agg.index)
+        ax.scatter(rand, agg.index, marker="|", s=260, linewidths=2.5, color="#c0392b",
+                   zorder=3, label="random top-k")
+        ax.legend(fontsize=8, loc="lower right", frameon=False)
     for bar, n in zip(bars, agg["count"]):
         ax.text(
             bar.get_width() + 0.015,

@@ -23,6 +23,8 @@ from src.explain.run_explainer import (
     build_explainer,
     explain_edge,
     extract_computation_subgraph,
+    random_edge_mask,
+    select_explanation_sample,
 )
 from src.models.heterophily_gnn import HeterophilyGNN
 
@@ -107,6 +109,32 @@ def test_explain_edge_returns_global_indexed_masks(graph, model):
     assert exp.edge_mask[outside].abs().sum() == 0
 
 
+def test_random_baseline_mask_covers_only_the_explained_subgraph(graph, model):
+    """The random baseline must draw from the same edges GNNExplainer saw,
+    or the comparison is not like for like."""
+    explainer = build_explainer(model, explain_epochs=5)
+    exp = explain_edge(explainer, graph, _illicit_edges(graph, limit=1)[0], num_hops=NUM_LAYERS)
+    torch.manual_seed(0)
+    mask = random_edge_mask(exp)
+    assert mask.shape == exp.edge_mask.shape
+    assert set(mask.nonzero().view(-1).tolist()) <= set(exp.edge_subset.tolist())
+    assert (mask[exp.edge_subset] > 0).float().mean() > 0.99
+    torch.manual_seed(0)
+    assert torch.equal(mask, random_edge_mask(exp))  # reproducible under a seed
+
+
+def test_explanation_sample_is_random_but_repeatable(graph):
+    """It used to take the first N true positives in time order."""
+    illicit = graph.y.nonzero().view(-1).numpy()
+    y_pred = torch.ones(len(illicit), dtype=torch.long).numpy()  # every candidate a TP
+    first = select_explanation_sample(graph, y_pred, illicit, per_typology_cap=3, seed=1)
+    again = select_explanation_sample(graph, y_pred, illicit, per_typology_cap=3, seed=1)
+    other = select_explanation_sample(graph, y_pred, illicit, per_typology_cap=3, seed=2)
+    assert first == again
+    assert set(first) <= set(illicit.tolist())
+    assert first != other  # fails only if the fixture has <= 3 TPs per typology
+
+
 def test_oversized_neighbourhood_is_skipped_not_crashed(graph, model):
     explainer = build_explainer(model, explain_epochs=5)
     edge_idx = _illicit_edges(graph, limit=1)[0]
@@ -146,6 +174,7 @@ def test_fidelity_bar_chart_is_written(tmp_path):
         {
             "typology": ["fan_out", "fan_out", "cycle"],
             "fidelity": [0.5, 0.7, 0.2],
+            "fidelity_random": [0.3, 0.4, 0.1],
         }
     )
     out = plot_fidelity_by_typology(df, tmp_path / "fid.png")
