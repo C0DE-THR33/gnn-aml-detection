@@ -157,3 +157,18 @@ def test_load_accounts_on_real_schema_has_unique_columns(tmp_path):
     assert df["bank_id"].tolist() == ["331579", "210"]  # the ID, not the name
     assert df["bank_name"].tolist() == ["Portugal Bank #4507", "Canada Bank #27"]
     assert df["account_id"].tolist() == ["80B779D80", "809D86900"]
+
+
+def test_focal_loss_uses_config_settings():
+    """gamma/alpha used to be hard-coded at focal_loss's defaults. With gamma=0
+    and alpha=0.5, focal loss is exactly half of plain cross-entropy."""
+    import torch.nn.functional as F
+
+    from src.training.train import _compute_loss
+
+    torch.manual_seed(0)
+    logits, y = torch.randn(32, 2), torch.randint(0, 2, (32,))
+    cfg = TrainConfig(loss_type="focal", focal_gamma=0.0, focal_alpha=0.5)
+    expected = 0.5 * F.cross_entropy(logits, y)
+    assert _compute_loss(logits, y, cfg, pos_weight=1.0) == pytest.approx(float(expected))
+    assert _compute_loss(logits, y, TrainConfig(loss_type="focal"), 1.0) != pytest.approx(float(expected))

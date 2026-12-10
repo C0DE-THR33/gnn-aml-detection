@@ -77,6 +77,9 @@ class TrainConfig:
     # Linear warmup over this many epochs, then cosine decay to 0 at `epochs`.
     # 0 keeps the learning rate constant (the pre-2026-10-23 behaviour).
     warmup_epochs: int = 0
+    # Used only when loss_type == "focal" (configs: loss.gamma / loss.alpha).
+    focal_gamma: float = 2.0
+    focal_alpha: float = 0.75
 
 
 @dataclass
@@ -103,9 +106,9 @@ def lr_factor(epoch: int, warmup_epochs: int, total_epochs: int) -> float:
     return 0.5 * (1 + math.cos(math.pi * progress))
 
 
-def _compute_loss(logits, y, loss_type, pos_weight):
-    if loss_type == "focal":
-        return focal_loss(logits, y)
+def _compute_loss(logits, y, config: TrainConfig, pos_weight):
+    if config.loss_type == "focal":
+        return focal_loss(logits, y, gamma=config.focal_gamma, alpha=config.focal_alpha)
     return weighted_cross_entropy(logits, y, pos_weight)
 
 
@@ -157,7 +160,7 @@ def train_model(
         model.train()
         optimizer.zero_grad()
         logits = model(data.x, data.edge_index, data.edge_attr)
-        loss = _compute_loss(logits[train_idx], data.y[train_idx], config.loss_type, pos_weight)
+        loss = _compute_loss(logits[train_idx], data.y[train_idx], config, pos_weight)
         loss.backward()
         optimizer.step()
         scheduler.step()
