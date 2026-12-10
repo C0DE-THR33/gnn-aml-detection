@@ -234,9 +234,12 @@ the fixture and any subsample.
 - **Node features are in/out-degree plus edge-feature aggregates.**
   `accounts.csv` (entity type, bank) is loaded correctly but unused. The
   aggregates use all edges, including test edges (same leakage as above).
-- **Account identity is the account number alone.** 8 account numbers exist under
-  two different banks, so 8 pairs of distinct accounts are merged into 8 nodes
-  (515,080 nodes vs 515,088 distinct bank+account pairs; 0.0016%).
+- **The results above merge 8 pairs of accounts.** They were produced when a node
+  was keyed on the account number alone; 8 numbers exist at two different banks,
+  so 8 pairs of distinct accounts shared a node (515,080 nodes instead of
+  515,088; 0.0016%). `graph_builder.py` now keys nodes on bank + account number,
+  so a graph rebuilt from `build_graph.py` has 515,088 nodes and will not
+  reproduce these numbers exactly.
 
 ### Next steps
 

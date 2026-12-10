@@ -22,7 +22,9 @@ def _trans(formats):
     return pd.DataFrame(
         {
             "timestamp": pd.date_range("2022-09-01", periods=n, freq="h"),
+            "from_bank": ["001"] * n,
             "from_account": [f"a{i}" for i in range(n)],
+            "to_bank": ["001"] * n,
             "to_account": [f"b{i}" for i in range(n)],
             "amount_paid": [100.0] * n,
             "payment_format": formats,
@@ -111,7 +113,7 @@ def test_edge_aggregates_are_per_direction_mean_and_max():
     w = EDGE_ATTR_WIDTH
     assert data.x.shape == (data.num_nodes, 2 + 4 * w)
 
-    b0 = result.account_to_idx["b0"]
+    b0 = result.account_to_idx["001:b0"]
     in_mean, in_max = data.x[b0, 2 : 2 + w], data.x[b0, 2 + w : 2 + 2 * w]
     out_mean_and_max = data.x[b0, 2 + 2 * w :]
     lo, hi = torch.log1p(torch.tensor([100.0, 1000.0]))
@@ -129,3 +131,14 @@ def test_lr_schedule_warms_up_then_decays_to_zero():
     assert lr_factor(55, 10, 100) == pytest.approx(0.5)
     assert lr_factor(100, 10, 100) == pytest.approx(0.0)
     assert lr_factor(37, 0, 100) == 1.0  # warmup 0 = constant lr
+
+
+def test_same_account_number_at_two_banks_is_two_nodes():
+    """HI-Small has 8 account numbers that exist at two banks. Keying nodes on
+    the number alone merged each pair into one node."""
+    trans = _trans(["ACH", "ACH"])
+    trans["to_account"] = ["b0", "b0"]
+    trans["to_bank"] = ["001", "002"]
+    result = build_transaction_graph(trans)
+    assert result.data.num_nodes == 4  # a0, a1, 001:b0, 002:b0
+    assert result.account_to_idx["001:b0"] != result.account_to_idx["002:b0"]

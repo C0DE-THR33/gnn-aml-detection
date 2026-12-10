@@ -2,7 +2,7 @@
 Builds a PyTorch Geometric graph from the loaded transaction table.
 
 Design (per SRS FR-1/FR-2, edge-level classification granularity):
-    - Nodes  = accounts (deduplicated from_account/to_account values)
+    - Nodes  = accounts, identified by (bank, account number)
     - Edges  = transactions (directed, from_account -> to_account)
     - Edge label = is_laundering
     - Edge typology = typology string (joined from Patterns.txt where
@@ -65,15 +65,22 @@ def build_transaction_graph(
 
     Returns:
         GraphBuildResult with a PyG Data object (x, edge_index, edge_attr,
-        y, edge_typology) and the account<->index mappings.
+        y, edge_typology) and the account<->index mappings, keyed
+        "bank:account".
     """
-    accounts = pd.unique(pd.concat([trans["from_account"], trans["to_account"]]))
+    # A node is a (bank, account number) pair, keyed "bank:account". Keying on
+    # the account number alone merged 8 pairs of distinct HI-Small accounts
+    # that share a number across two banks.
+    n = len(trans)
+    keys = pd.concat(
+        [trans["from_bank"] + ":" + trans["from_account"], trans["to_bank"] + ":" + trans["to_account"]],
+        ignore_index=True,
+    )
+    codes, accounts = pd.factorize(keys)  # first-appearance order, like pd.unique
     account_to_idx = {acct: i for i, acct in enumerate(accounts)}
     idx_to_account = {i: acct for acct, i in account_to_idx.items()}
 
-    src = trans["from_account"].map(account_to_idx).to_numpy()
-    dst = trans["to_account"].map(account_to_idx).to_numpy()
-    edge_index = torch.from_numpy(np.stack([src, dst])).long()
+    edge_index = torch.from_numpy(np.stack([codes[:n], codes[n:]])).long()
 
     log_amount = torch.tensor(
         trans[["amount_paid"]].to_numpy(dtype="float32"),
